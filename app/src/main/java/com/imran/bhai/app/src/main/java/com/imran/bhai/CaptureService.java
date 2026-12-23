@@ -1,17 +1,30 @@
 package com.imran.bhai;
 
-import android.app.*;
-import android.content.*;
+import android.app.Service;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Intent;
 import android.graphics.PixelFormat;
-import android.hardware.display.*;
-import android.media.*;
-import android.media.projection.*;
-import android.os.*;
-import android.view.*;
-import android.widget.*;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.widget.TextView;
+
 import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.*;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CaptureService extends Service {
@@ -22,41 +35,64 @@ public class CaptureService extends Service {
     private VirtualDisplay display;
     private ImageReader reader;
     private final AtomicBoolean busy = new AtomicBoolean(false);
+    private TextRecognizer recognizer;
 
     @Override
     public void onCreate() {
         super.onCreate();
 
         NotificationChannel channel = new NotificationChannel(
-            "floating", "Floating AI", NotificationManager.IMPORTANCE_LOW
+                "floating", "Floating AI",
+                NotificationManager.IMPORTANCE_LOW
         );
 
         getSystemService(NotificationManager.class)
-            .createNotificationChannel(channel);
+                .createNotificationChannel(channel);
 
         Notification notification = new Notification.Builder(this, "floating")
-            .setContentTitle("ɪᴍʀꫝɴ ʙʜꫝɪ")
-            .setContentText("Screen analysis running")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .build();
+                .setContentTitle("IMRAN BHAI")
+                .setContentText("Screen analysis running")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .build();
 
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(1, notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            startForeground(
+                    1, notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            );
         } else {
             startForeground(1, notification);
         }
+
+        recognizer = TextRecognition.getClient(
+                TextRecognizerOptions.DEFAULT_OPTIONS
+        );
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int id) {
-        int result = intent.getIntExtra("resultCode", 0);
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        int resultCode = intent.getIntExtra("resultCode", 0);
         Intent data = intent.getParcelableExtra("data");
 
-        MediaProjectionManager manager =
-            (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (data == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
-        projection = manager.getMediaProjection(result, data);
+        MediaProjectionManager manager =
+                (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+
+        projection = manager.getMediaProjection(resultCode, data);
+
+        if (projection == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         projection.registerCallback(new MediaProjection.Callback() {
             @Override
@@ -75,40 +111,46 @@ public class CaptureService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
 
         panel = new TextView(this);
-        panel.setText("ɪᴍʀꫝɴ ʙʜꫝɪ\\nস্ক্রিন পড়ছি...");
-        panel.setTextColor(0xffffffff);
+        panel.setText("স্ক্রিন পড়ছি...");
+        panel.setTextColor(0xFFFFFFFF);
         panel.setTextSize(15);
         panel.setPadding(22, 18, 22, 18);
-        panel.setBackgroundColor(0xee17172e);
+        panel.setBackgroundColor(0xEE171720);
 
         int type = Build.VERSION.SDK_INT >= 26
-            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            : WindowManager.LayoutParams.TYPE_PHONE;
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
 
         WindowManager.LayoutParams params =
-            new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT
-            );
+                new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        type,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                        PixelFormat.TRANSLUCENT
+                );
 
         params.gravity = Gravity.TOP | Gravity.RIGHT;
+        params.x = 20;
         params.y = 180;
+
         wm.addView(panel, params);
     }
 
     private void startCapture() {
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        android.util.DisplayMetrics metrics =
+                getResources().getDisplayMetrics();
+
+        int width = metrics.widthPixels;
+        int height = metrics.heightPixels;
+        int density = metrics.densityDpi;
 
         reader = ImageReader.newInstance(
-            dm.widthPixels, dm.heightPixels,
-            PixelFormat.RGBA_8888, 2
+                width, height, PixelFormat.RGBA_8888, 2
         );
 
-        reader.setOnImageAvailableListener(r -> {
-            Image image = r.acquireLatestImage();
+        reader.setOnImageAvailableListener(source -> {
+            Image image = source.acquireLatestImage();
 
             if (image == null) return;
 
@@ -119,48 +161,50 @@ public class CaptureService extends Service {
 
             InputImage input = InputImage.fromMediaImage(image, 0);
 
-            TextRecognizer recognizer =
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-
             recognizer.process(input)
-                .addOnSuccessListener(result -> {
-                    int big = 0, small = 0;
+                    .addOnSuccessListener(result -> {
+                        int big = 0;
+                        int small = 0;
 
-                    for (char c : result.getText().toCharArray()) {
-                        if (Character.isDigit(c)) {
-                            int n = Character.digit(c, 10);
-                            if (n >= 5) big++;
-                            else small++;
+                        for (char c : result.getText().toCharArray()) {
+                            if (Character.isDigit(c)) {
+                                int n = Character.digit(c, 10);
+                                if (n >= 5) big++;
+                                else small++;
+                            }
                         }
-                    }
 
-                    String guess = big > small ? "SMALL হতে পারে"
-                        : small > big ? "BIG হতে পারে"
-                        : "আরও ফল দরকার";
+                        String guess = big > small
+                                ? "SMALL হতে পারে"
+                                : small > big
+                                ? "BIG হতে পারে"
+                                : "আরও ফল দরকার";
 
-                    panel.setText(
-                        "ɪᴍʀꫝɴ ʙʜꫝɪ\\n" +
-                        "BIG: " + big + " | SMALL: " + small +
-                        "\\nপরের অনুমান: " + guess +
-                        "\\nএটি নিশ্চিত ফল নয়"
-                    );
-                })
-                .addOnCompleteListener(task -> {
-                    image.close();
-                    busy.set(false);
-                });
+                        if (panel != null) {
+                            panel.setText(
+                                    "BIG: " + big +
+                                    "\nSMALL: " + small +
+                                    "\nঅনুমান: " + guess +
+                                    "\nএটি নিশ্চিত ফল নয়"
+                            );
+                        }
+                    })
+                    .addOnCompleteListener(task -> {
+                        image.close();
+                        busy.set(false);
+                    });
 
         }, new Handler(Looper.getMainLooper()));
 
         display = projection.createVirtualDisplay(
-            "FloatingAI",
-            dm.widthPixels,
-            dm.heightPixels,
-            dm.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.getSurface(),
-            null,
-            null
+                "FloatingAI",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.getSurface(),
+                null,
+                null
         );
     }
 
@@ -169,7 +213,12 @@ public class CaptureService extends Service {
         if (display != null) display.release();
         if (reader != null) reader.close();
         if (projection != null) projection.stop();
-        if (panel != null && wm != null) wm.removeView(panel);
+        if (recognizer != null) recognizer.close();
+
+        if (panel != null && wm != null) {
+            wm.removeView(panel);
+        }
+
         super.onDestroy();
     }
 
