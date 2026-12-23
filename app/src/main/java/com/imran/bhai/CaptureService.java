@@ -10,6 +10,7 @@ import android.media.*;
 import android.media.projection.*;
 import android.os.*;
 import android.provider.*;
+import android.util.DisplayMetrics;
 import android.view.*;
 import android.widget.*;
 
