@@ -181,7 +181,7 @@ public class CaptureService extends Service {
 
         params.gravity = Gravity.TOP | Gravity.RIGHT;
         params.x = 10;
-        params.y = 150;
+        params.y = 700;
 
         try {
             windowManager.addView(panel, params);
