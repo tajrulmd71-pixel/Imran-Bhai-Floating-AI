@@ -11,7 +11,7 @@ import android.view.*;
 import android.widget.*;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.*;
-import com.google.mlkit.vision.text.TextRecognizerOptions;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CaptureService extends Service {
